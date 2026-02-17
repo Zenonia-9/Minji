@@ -1,9 +1,12 @@
 from telegram import Update
 from telegram.constants import ParseMode
 from telegram.ext import ApplicationBuilder, CommandHandler, MessageHandler, CallbackQueryHandler,filters, ContextTypes
-from config import TELEGRAM_BOT_TOKEN, BOT_USERNAME, verify_tokens
-from features.manager import Manager
+from config import TELEGRAM_BOT_TOKEN, BOT_USERNAME, verify_tokens, LOG_FILE 
+from features.manager import Manager, split_text
 from features.AI import talk_back, summarize_text
+import logging
+
+logger = logging.getLogger(__name__)
 
 manager = Manager()
 
@@ -14,7 +17,7 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.message.reply_text(
         f"Hey {user.first_name} 💖 I'm *Minji*, your adorable assistant powered by Cohere AI and your bestie, Set Yoak Lay🐙✨\nYou can chat with me, get text summaries, or just vibe. Try typing something or use /help to see what I can do for you!"
     )
-    print(f'User({user.id}) in ({update.message.chat.type}) is sending /start.')
+    logger.info(f'User({user.id}) in ({update.message.chat.type}) is sending /start.')
 
 async def help(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user = update.effective_user
@@ -30,13 +33,13 @@ async def help(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     More features coming soon… maybe even spicy ones 👀 Stay tuned 💕
     """)
-    print(f'User({update.effective_user.id}) in ({update.message.chat.type}) is sending /help.')
+    logger.info(f'User({update.effective_user.id}) in ({update.message.chat.type}) is sending /help.')
 
 async def summarize_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user = update.effective_user
     manager.upsert_user(user.id, user.username, user.full_name)
 
-    print(f'User({user.id}) request to summrize.')
+    logger.info(f'User({user.id}) request to summrize.')
     await update.message.chat.send_action(action="typing")
 
     if update.message.reply_to_message:
@@ -46,7 +49,7 @@ async def summarize_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         # Case 2: User passed the text directly
         args = context.args
         if not args:
-            print('Permission denied!')
+            logger.info('Permission denied!')
             await update.message.reply_text("Please either reply to a message or add the text like:\n/summarize your text here", parse_mode="Markdown")
             return
         original_text = " ".join(args)
@@ -55,7 +58,7 @@ async def summarize_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     
     summary = await summarize_text(original_text)
 
-    print('Bot replied!')
+    logger.info('Bot replied!')
     await update.message.reply_text(f"📚 Summary:\n{summary}")
 
 async def welcome_user(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -64,8 +67,8 @@ async def welcome_user(update: Update, context: ContextTypes.DEFAULT_TYPE):
         username = new_user.username
         name = new_user.full_name
 
-        print(user_id == str(context.bot.id))
-        print(f'({user_id}) : ({str(context.bot.id)})')
+        logger.info(user_id == str(context.bot.id))
+        logger.info(f'({user_id}) : ({str(context.bot.id)})')
 
         if user_id == str(context.bot.id):
             await context.bot.send_message(update.effective_chat.id, 
@@ -77,7 +80,7 @@ async def welcome_user(update: Update, context: ContextTypes.DEFAULT_TYPE):
         else:
             manager.upsert_user(user_id, username, name)
 
-            print("New Member joined.")
+            logger.info("New Member joined.")
             await update.message.reply_text(
                 f"🌸 Welcome to the chaos, {name}! I'm Minji, your sassy guide 💅 "
                 "Feel free to ask anything or just vibe with me. Let's make this group ✨fabulous✨!"
@@ -90,7 +93,7 @@ async def goodbye_user(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
         manager.remove_user(user_id)
         
-        print(f'{name} left the chat.')
+        logger.info(f'{name} left the chat.')
         await update.message.reply_text(
             f"😭 {name} just left the chat... Should we write a sad ballad or throw confetti in denial? 💔"
         )
@@ -110,7 +113,7 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if message_type in ["group", "supergroup"]:
         if BOT_USERNAME in text:
             new_text = text.replace(BOT_USERNAME, '').strip()
-            print(new_text)
+            logger.info(new_text)
             if manager.is_admin(update.effective_user.id):
                 response = await talk_back(str(update.effective_chat.id), new_text, full_name)
             else:
@@ -127,10 +130,17 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
             f"Buuut~ if you think you belong in the elite circle... try sending me an /adminrequest 💌✨\n"
             f"Impress me 😘")
     
-    await update.message.reply_text(response, parse_mode="Markdown")
+    if len(response) > 4000:
+        logger.info("Reply too long, splliting into chunks")
+
+    for chunk in split_text(response):
+        try:
+            await update.message.reply_text(chunk, parse_mode="Markdown")
+        except Exception as e:
+            logger.error(f"Failed to send Telegram message: {e}")  
 
 async def error(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    print(f'Update {update} caused error {context.error}')
+    logger.error(f'Update {update} caused error {context.error}')
 
 # === Main app ===
 def main():
@@ -154,6 +164,7 @@ def main():
     app.add_error_handler(error)
     
     print("🤖 MinjiBot is running... waiting for messages 💌")
+    logger.info("🤖 MinjiBot is running... waiting for messages 💌")
     
     app.run_polling(poll_interval=5)
 

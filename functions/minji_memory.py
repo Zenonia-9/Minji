@@ -1,8 +1,9 @@
 import sqlite3
 from datetime import datetime, timedelta
+from config import DATA_DIR
 
 class ConversationMemory:
-    def __init__(self, db_path="data/minji_memory.db"):
+    def __init__(self, db_path=f"{DATA_DIR}/minji_memory.db"):
         self.db_path = db_path
         self._init_db()
 

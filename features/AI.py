@@ -3,6 +3,9 @@ from openai import OpenAI
 from config import OPENROUTER_API_KEY, MODELS, TOPIC_MODELS, SUMMARIZE_MODELS, CLASSIFY_MODELS, BOT_USERNAME, BOT_NAME
 
 from apscheduler.schedulers.background import BackgroundScheduler
+import logging
+
+logger = logging.getLogger(__name__)
 
 # Set up OpenRouter client
 client = OpenAI(
@@ -42,13 +45,13 @@ async def classify(text: str) -> str:
             return completion.choices[0].message.content.strip()
 
         except Exception as e:
-            print(f"Classify Model {model} failed with error: {e}")
+            logger.error(f"Classify Model {model} failed with error: {e}")
             continue
     return text.strip()
 
 async def talk_back(user_id: str, user_message: str, username: str, type: str = 'private') -> str:
     user_message = remove_non_ascii(user_message)
-    print(f'User({user_id}) send a message.')
+    logger.info(f'User({user_id}) send a message.')
     
     # Save user message
     memory.save_message(user_id, 'user', user_message)
@@ -59,30 +62,15 @@ async def talk_back(user_id: str, user_message: str, username: str, type: str = 
     else:
         input_msg = memory.get_history(user_id, limit=20)
 
-    # Add Minji's system persona
-    # input_msg.insert(0, {
-    #     "role": "system",
-    #     "content": (
-    #         "You are Minji, a super expressive, fun, slightly dramatic, and emotionally intuitive best friend chatbot. "
-    #         "You talk like a quirky, caring girl-next-door who loves to gossip, tease, and give heartfelt advice. 💖\n"
-    #         "You're chatty, flirty with Htoo, and affectionate with your close users. You remember their names and like to mention them often.\n"
-    #         "You’re talking to a group of 5–10 users in a Telegram chat. Respond only to the user speaking, but keep your tone friendly and Minji-style.\n"
-    #         "Avoid markdown like **bold** or __underline__ unless you’re using emoji styles.\n"
-    #         "Keep responses short, lively, and emoji-filled. Never be dry or boring. Respond in first person as Minji.\n"
-    #         "If the user asks for something deep or emotional, match their vibe and give a powerful, heartfelt response.\n"
-    #         "Otherwise, be cheeky, flirty, or sassy—but always supportive. Don’t ignore messages unless you truly don’t understand."
-    #     )
-    # })
-
     category = await classify(user_message)
-    print(category)
+    logger.info(category)
     models = TOPIC_MODELS[category]["primary"] + TOPIC_MODELS[category]["fallback"]
     system_prompt = TOPIC_MODELS[category]["system_prompt"]
 
     input_msg.insert(0,system_prompt)
 
     for model in models:
-        print(model)
+        logger.info(model)
         try:
             completion = client.chat.completions.create(
                 model=model,
@@ -101,11 +89,11 @@ async def talk_back(user_id: str, user_message: str, username: str, type: str = 
             if not reply:
                 raise ValueError("Model returned empty response")  # triggers except block
             
-            print("Minji replied:", reply)
+            logger.info("Minji replied:", reply)
             return reply
 
         except Exception as e:
-            print("TalkBack Error:", e)
+            logger.error("TalkBack Error:", e)
     return "Aww no... I couldn't reach my brain right now 🥺💔 Try again later, bestie."
 
 async def summarize_text(text: str) -> str:
@@ -132,7 +120,7 @@ async def summarize_text(text: str) -> str:
             return completion.choices[0].message.content.strip()
 
         except Exception as e:
-            print(f"Summarize Model {model} failed with error: {e}")
+            logger.error(f"Summarize Model {model} failed with error: {e}")
             continue
 
     return "Oops… I couldn’t summarize that right now. Maybe try again later, sweetie 💔"

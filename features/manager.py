@@ -2,10 +2,30 @@ import sqlite3
 
 from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.ext import ContextTypes
-from config import OWNER_ID, OWNER_USERNAME
+from config import OWNER_ID, OWNER_USERNAME, DATA_DIR
+import logging
+
+logger = logging.getLogger(__name__)
+
+def split_text(text: str, limit: int=4000) -> list:
+    chunks = []
+    while len(text) > limit:
+            # Try to split at last newline before limit
+        split_at = text.rfind("\n", 0, limit)
+        if split_at == -1:
+                # If no newline, split at last space
+            split_at = text.rfind(" ", 0, limit)
+        if split_at == -1:
+                # If no space, just split at limit
+            split_at = limit
+        chunks.append(text[:split_at].strip())
+        text = text[split_at:].strip()
+    if text:
+        chunks.append(text)
+    return chunks
 
 class Manager:
-    def __init__(self, db_path="./data/minji_users.db"):
+    def __init__(self, db_path=f"{DATA_DIR}/minji_users.db"):
         self.db_path = db_path
         self._init_db()
         self.upsert_user(
@@ -42,14 +62,14 @@ class Manager:
                     "UPDATE users SET username = ?, full_name = ? WHERE user_id = ?",
                     (username, full_name, user_id)
                 )
-                print(f"✅ Updated user: {full_name}")
+                logger.info(f"✅ Updated user: {full_name}")
             else:
                 # Insert new user
                 cursor.execute(
                     "INSERT INTO users (user_id, username, full_name, role) VALUES (?, ?, ?, ?)",
                     (user_id, username, full_name, role)
                 )
-                print(f"🆕 Inserted new user: {full_name}")
+                logger.info(f"🆕 Inserted new user: {full_name}")
 
             conn.commit()
     
